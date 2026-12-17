@@ -5,7 +5,7 @@ header,.row,nav{display:flex;align-items:center;justify-content:space-between;ga
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}.grid>*{min-width:0}input,select{display:block;border:1px solid #cedce1;background:#f9fbfc;border-radius:10px;padding:10px;width:100%;font:inherit;color:inherit;min-width:0;margin:5px 0}label{display:block;margin:8px 0;font-size:14px}input,select{font-size:16px}dialog{margin:auto;width:min(94%,470px);color:inherit}dialog::backdrop{background:#08203388}hr{border:none;border-top:1px solid #e4ebef;margin:15px 0}footer{margin-top:28px;text-align:center}b{font-size:18px}.red{color:#b63539}.green{color:#087369}summary{cursor:pointer;padding:8px 0}.entry{padding:12px 0;border-bottom:1px solid #edf1f3}a{font-size:14px}#hint{background:#eff8f5;padding:10px;border-radius:10px}button:active{transform:scale(.97)}@media(min-width:710px){#cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}#cards section{padding:15px}}@media(max-width:390px){section{padding:13px}nav button{font-size:14px}button{padding:10px}}
 
 #tape{display:grid;gap:12px;margin:12px 0}#tape section{margin:0;min-width:0}.price strong{font-size:30px}.price{margin-top:6px}.track{background:#d9e7e8;height:5px;margin:18px 5px 8px;border-radius:6px;position:relative}.track i{background:#086960;position:absolute;width:13px;height:13px;top:-4px;border-radius:50%;transform:translateX(-50%);box-shadow:0 0 0 2px white}.context{background:#eff7f6;color:#125755;font-size:14px;padding:10px;border-radius:10px;margin:12px 0}#tape button{width:100%;margin-top:6px}#fetchbtn:disabled{opacity:.7}@media(min-width:710px){#tape{grid-template-columns:1fr 1fr}}
-</style>
+.briefbox{background:#fff;padding:16px;border-radius:18px;border:1px solid #c9e1dc;margin:12px 0}.briefbox h2{margin:0}.briefbox small{display:block}.briefbox button{margin:8px 0}.briefbox textarea{width:100%;height:130px;font-size:16px}#insights{display:grid;gap:10px;margin:12px 0}#insights>div{padding:14px;background:#eef7f5;border-radius:14px}#insights b{display:block;color:#075e57;font-size:19px;margin:4px 0}#insights p{font-size:15px;color:#304852}@media(min-width:710px){#insights{grid-template-columns:1fr 1fr}}</style>
 <header><h1>◩　点位簿</h1><button class="main" onclick="edit()">＋ 记一笔</button></header>
 <div id="hero"></div><nav id="tabs"></nav><main id="view"></main>
 <footer>仅保存在此浏览器 · 请定期备份<br><br><button onclick="backup()">导出备份</button> <button onclick="$('file').click()">恢复备份</button><input id="file" type="file" hidden style="display:none" accept=".json"></footer>
@@ -26,6 +26,51 @@ total+=p;pairs.push({o,r,s,p});left-=s;o.left-=s;if(o.left<1e-8)q.shift()
 }}
 return {queues,pairs,total}}
 function save(rows){try{calculate(rows);localStorage.setItem(key,JSON.stringify(rows));data=rows;$('box').close();render()}catch(e){alert(e.message)}}
+function opinion(i,now=Date.now()){
+ const q=ticks[i],a=anchor[i],t=bj(now),wait=['等行情','暂不判断，请刷新后核对信e投。']
+ if(!q||failed[i])return wait
+ const state=statusOf(q,now,false)
+ if(!['尾盘','盘中','午间休市','休市时段'].includes(state))return [state,'暂停判断，核对交易日和行情时间。']
+ const falling=change(q.p,q.hi)
+ if(!t.weekday||t.m<570)return ['未开市','下一交易日 14:30 后再看。']
+ if(t.m>=900)return ['今日已收盘','较昨收 '+change(q.p,q.prev)+'，距日高 '+falling+'。明天不沿用今天的信号。']
+ if(state!=='尾盘')return ['先观察','14:30 后打开本页，保留页面至少 5 分钟再看变化。']
+ if(data.some(r=>r.f===i&&r.k!==4&&!r.n))return ['等交易确认','有待确认流水，先核对平台记录，避免重复操作。']
+ const book=calculate(data).queues[i],lot=book[1][0]
+ if(lot&&!lot.x)return ['先补卖出点位','在流水中补记最早未接回批次的卖出日指数收盘点位。']
+ if(!a||a.date!==q.date||q.stamp-a.stamp<300000||!Number.isFinite(a.stamp))return ['观察 5 分钟','需要两次相隔至少 5 分钟的尾盘报价。临近截止仍缺数据就跳过。']
+ const delta=change(q.p,a.p),since='较 '+a.time.slice(0,5)+' '+delta+'。'
+ if(lot){
+ const gap=change(q.p,lot.x),target=money(lot.x*.97),ref='较首笔卖出点位 '+gap+'。'
+ if(q.p>lot.x*.97)return ['暂不接回',ref+'尚未回落至 '+target+' 点。若继续上涨，需重新评估踏空风险。']
+ if(q.p<=a.p)return ['等回稳再看',ref+since+'尾盘尚未回升，不因触及 3% 就追买。']
+ return ['核对后考虑接回',ref+since+'仅用已到账卖出款，先核对可用金额。指数回落不保证能买回原份额。']
+ }
+ if(book[0].length)return ['先核对正T','还有待卖正T份额，先分清底仓与正T，避免重复记账。']
+ if(q.p>q.prev&&q.p<=q.hi*.985&&q.p<a.p)return ['只模拟倒T', '仍高于昨收，距日高 '+falling+'，'+since+'反弹转弱，记录模拟卖点，防止卖飞。']
+ return ['观望，不新开倒T',since+(q.p<=q.prev?'当前未高于昨收，避免下跌中追卖。':q.p>a.p?'尾盘仍在走强，注意卖飞风险。':'尚未同时出现日高回落 1.5% 和尾盘走弱。')]
+}
+function insights(now){
+ const node=$('insights')
+ if(!node)return
+ node.innerHTML=ticks.map((q,i)=>{
+ const [action,reason]=opinion(i,now)
+ return '<div><small>'+F[i][0]+' · '+F[i][1]+'</small><b>'+action+'</b><p>'+reason+'</p></div>'
+ }).join('')
+}
+function marketText(){
+ const now=Date.now()
+ return '请用中文分别解读以下中证指数，供场外基金倒T模拟复盘。仅用给定行情，讲清观察、模拟卖出与暂缓的依据及反例。没有个人卖出点位时不判断接回。过时、休市或信息不足时不提出当日操作。场外净值未知，避免预测和虚构数据。北京时间 '+bj(now).date+' '+bj(now).time+'。\n'+ticks.map((q,i)=>{
+ if(!q||failed[i])return F[i][0]+' 无报价'
+ const a=anchor[i],state=statusOf(q,now,false)
+ return F[i][0]+' '+F[i][3]+' '+state+' '+q.date+' '+q.time+' 最新 '+q.p+' 昨收 '+q.prev+' 开 '+q.open+' 高 '+q.hi+' 低 '+q.lo+(state==='尾盘'&&a?.date===q.date?' 尾盘首笔 '+a.time+' '+a.p:'')
+ }).join('\n')
+}
+async function copyBrief(){
+ const input=$('brief'),msg=$('copymsg')
+ input.value=marketText();input.hidden=false
+ try{await navigator.clipboard.writeText(input.value);msg.textContent='已复制，粘贴到常用大模型即可。'}catch{input.focus();input.select();msg.textContent='请长按文本复制。'}
+}
 const ticks=[null,null],failed=[false,false],anchor=[null,null]
 let busy=false
 function bj(t=Date.now()){
@@ -61,6 +106,7 @@ const change=(x,y)=>((x>=y?'+':'')+((x/y-1)*100).toFixed(2)+'%')
 function drawTape(){
  const host=$('tape');if(!host)return
  const now=Date.now(),t=bj(now),queues=calculate(data).queues
+ insights(now)
  $('fetchbtn').disabled=busy;$('fetchbtn').textContent=busy?'更新中…':'刷新行情'
  $('tclock').textContent='北京 '+t.time.slice(0,5)+' · '+(trading(t)?'前台每 30 秒刷新':'休市时段')
  host.innerHTML=ticks.map((q,i)=>{
@@ -89,7 +135,7 @@ async function refreshTape(){
  anchor[i]=q
  try{
  const key='tbook-tail-'+q.date+'-'+F[i][3],a=JSON.parse(sessionStorage.getItem(key))
- if(a&&Number.isFinite(a.p)&&a.p>0&&a.date===q.date&&/^14:[345]\d:[0-5]\d$/.test(a.time)&&typeof a.time==='string'&&a.time<=q.time)anchor[i]=a
+ if(a&&Number.isFinite(a.p)&&a.p>0&&a.date===q.date&&/^14:[345]\d:[0-5]\d$/.test(a.time)&&typeof a.time==='string'&&a.time<=q.time)anchor[i]={...a,stamp:Date.parse(a.date+'T'+a.time+'+08:00')}
  else sessionStorage.setItem(key,JSON.stringify({p:q.p,date:q.date,time:q.time}))
  }catch{}
  }
@@ -99,7 +145,7 @@ async function refreshTape(){
 }
 function mountTape(){
  const holder=document.createElement('div')
- holder.innerHTML='<div class="row"><h2>指数看盘</h2><button id="fetchbtn" onclick="refreshTape()">刷新行情</button></div><small id="tclock"></small><div id="tape"></div><details><summary>14:30 后怎么看 · 腾讯行情，可能延迟</summary><small>页面打开时记录 14:30 后首次有效报价，关闭标签页后可能重置。结合日高回落和尾盘变化观察反弹是否持续。已有倒T时，按每笔卖出日点位比较。3% 仅是对照值，指数跌幅不等于基金净值跌幅。实际接回份额取决于确认净值及可用赎回款。<br>时间为数据源时间，休市也可能更新。下单前请在信e投核对点位和销售平台截止时间。仅请求两个指数代码，不发送账本。</small></details>'
+ holder.innerHTML='<div class="row"><h2>指数看盘</h2><button id="fetchbtn" onclick="refreshTape()">刷新行情</button></div><small id="tclock"></small><div class="briefbox"><div class="row"><h2>今日操作参考</h2><small>本地规则 · 模拟</small></div><div id="insights" aria-live="polite"></div><details><summary>判断条件与局限</summary><small>14:30 起取本页首次尾盘报价作比较，至少相隔 5 分钟。指数高于昨收、距日高回落至少 1.5% 且低于首次报价，才提示模拟卖出。若已有倒T，则先看最早一笔，指数较卖出日回落至少 3% 且高于首次尾盘报价才提示核对接回。阈值为观察假设，未经分时回测。卖出前考虑踏空，接回前确认款项已到账。指数与基金净值存在偏差，交易截止以平台为准。</small></details><button onclick="copyBrief()">复制行情给大模型</button><small id="copymsg">仅复制公开行情，需自行粘贴。不会发送账本。</small><textarea hidden readonly id="brief" aria-label="行情分析文本"></textarea></div><div id="tape"></div><details><summary>14:30 后怎么看 · 腾讯行情，可能延迟</summary><small>页面打开时记录 14:30 后首次有效报价，关闭标签页后可能重置。结合日高回落和尾盘变化观察反弹是否持续。已有倒T时，按每笔卖出日点位比较。3% 仅是对照值，指数跌幅不等于基金净值跌幅。实际接回份额取决于确认净值及可用赎回款。<br>时间为数据源时间，休市也可能更新。下单前请在信e投核对点位和销售平台截止时间。仅请求两个指数代码，不发送账本。</small></details>'
  $('view').prepend(holder);drawTape();refreshTape()
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!tab){drawTape();refreshTape()}})
