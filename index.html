@@ -3,6 +3,8 @@
 *{box-sizing:border-box}body{margin:auto;max-width:900px;padding:20px 16px 80px;background:#f3f6f8;color:#142e3c;font:16px/1.55 system-ui;font-variant-numeric:tabular-nums}
 header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:8px}h1,h2,p{margin:0}h1{font-size:22px}h2{font-size:18px;margin:20px 0 10px}small,summary,footer{font-size:14px;color:#536978}button,a{color:#086e67;cursor:pointer;font:inherit;font-weight:600}button{padding:10px 13px;border:0;border-radius:12px;background:#e2f3ef}button.main{background:#086960;color:white}section,dialog{background:white;padding:18px;border-radius:19px;border:1px solid #dee8ec;margin:12px 0}article{background:linear-gradient(120deg,#103047,#095657);border-radius:22px;color:white;padding:22px;margin:18px 0;position:relative;overflow:hidden}article small{color:#c7e7e9}article strong{display:block;font-size:34px;letter-spacing:-1px;margin:4px 0 18px;position:relative}svg{position:absolute;right:0;top:0;width:42%;height:105px;opacity:.42}nav{background:#e2e9ed;padding:4px;border-radius:15px;gap:0}nav button{background:none;flex:1;font-size:15px;padding:10px 0;color:#536978}nav .active{background:white;color:#075e57;box-shadow:0 2px 4px #1231}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}.grid>*{min-width:0}input,select{display:block;border:1px solid #cedce1;background:#f9fbfc;border-radius:10px;padding:10px;width:100%;font:inherit;color:inherit;min-width:0;margin:5px 0}label{display:block;margin:8px 0;font-size:14px}input,select{font-size:16px}dialog{margin:auto;width:min(94%,470px);color:inherit}dialog::backdrop{background:#08203388}hr{border:none;border-top:1px solid #e4ebef;margin:15px 0}footer{margin-top:28px;text-align:center}b{font-size:18px}.red{color:#b63539}.green{color:#087369}summary{cursor:pointer;padding:8px 0}.entry{padding:12px 0;border-bottom:1px solid #edf1f3}a{font-size:14px}#hint{background:#eff8f5;padding:10px;border-radius:10px}button:active{transform:scale(.97)}@media(min-width:710px){#cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}#cards section{padding:15px}}@media(max-width:390px){section{padding:13px}nav button{font-size:14px}button{padding:10px}}
+
+#tape{display:grid;gap:12px;margin:12px 0}#tape section{margin:0;min-width:0}.price strong{font-size:30px}.price{margin-top:6px}.track{background:#d9e7e8;height:5px;margin:18px 5px 8px;border-radius:6px;position:relative}.track i{background:#086960;position:absolute;width:13px;height:13px;top:-4px;border-radius:50%;transform:translateX(-50%);box-shadow:0 0 0 2px white}.context{background:#eff7f6;color:#125755;font-size:14px;padding:10px;border-radius:10px;margin:12px 0}#tape button{width:100%;margin-top:6px}#fetchbtn:disabled{opacity:.7}@media(min-width:710px){#tape{grid-template-columns:1fr 1fr}}
 </style>
 <header><h1>◩　点位簿</h1><button class="main" onclick="edit()">＋ 记一笔</button></header>
 <div id="hero"></div><nav id="tabs"></nav><main id="view"></main>
@@ -24,13 +26,98 @@ total+=p;pairs.push({o,r,s,p});left-=s;o.left-=s;if(o.left<1e-8)q.shift()
 }}
 return {queues,pairs,total}}
 function save(rows){try{calculate(rows);localStorage.setItem(key,JSON.stringify(rows));data=rows;$('box').close();render()}catch(e){alert(e.message)}}
+const ticks=[null,null],failed=[false,false],anchor=[null,null]
+let busy=false
+function bj(t=Date.now()){
+ const d=new Date(t+28800000)
+ return {date:d.toISOString().slice(0,10),time:d.toISOString().slice(11,19),m:d.getUTCHours()*60+d.getUTCMinutes(),weekday:d.getUTCDay()%6!==0}
+}
+function period(t){
+ if(!t.weekday||t.m<570||t.m>=900)return '休市时段'
+ if(t.m>=690&&t.m<780)return '午间休市'
+ return t.m>=870?'尾盘':'盘中'
+}
+function parseQuote(body,i){
+ const symbol='cs'+F[i][3],v=body.data?.[symbol]?.qt?.[symbol]
+ if(!v||v[2]!==F[i][3]||!/^\d{14}$/.test(v[30]))throw Error('代码或日期异常')
+ const [p,prev,open,hi,lo]=[3,4,5,33,34].map(k=>Number(v[k]))
+ if(![p,prev,open,hi,lo].every(x=>Number.isFinite(x)&&x>0)||p>hi||p<lo||hi<open||lo>open)throw Error('行情异常')
+ const s=v[30],date=s.slice(0,4)+'-'+s.slice(4,6)+'-'+s.slice(6,8),time=s.slice(8,10)+':'+s.slice(10,12)+':'+s.slice(12)
+ const stamp=Date.parse(date+'T'+time+'+08:00')
+ if(!Number.isFinite(stamp)||bj(stamp).date!==date)throw Error('行情时间异常')
+ return {p,prev,open,hi,lo,date,time,stamp}
+}
+function trading(t){return ['盘中','尾盘'].includes(period(t))}
+function statusOf(q,now,err){
+ const t=bj(now),phase=period(t),age=now-q.stamp
+ if(err)return '刷新失败 · 旧数据'
+ if(q.date!==t.date)return '非今日行情'
+ if(age< -60000)return '请核对时间'
+ if(!trading(t))return phase
+ if(age>120000||period(bj(q.stamp))!==phase)return '行情待更新'
+ return phase
+}
+const change=(x,y)=>((x>=y?'+':'')+((x/y-1)*100).toFixed(2)+'%')
+function drawTape(){
+ const host=$('tape');if(!host)return
+ const now=Date.now(),t=bj(now),queues=calculate(data).queues
+ $('fetchbtn').disabled=busy;$('fetchbtn').textContent=busy?'更新中…':'刷新行情'
+ $('tclock').textContent='北京 '+t.time.slice(0,5)+' · '+(trading(t)?'前台每 30 秒刷新':'休市时段')
+ host.innerHTML=ticks.map((q,i)=>{
+ const title='<div class="row"><b>'+F[i][0]+'</b><small>'+F[i][3]+' · '+F[i][1]+'</small></div>'
+ if(!q)return '<section>'+title+'<p>'+(failed[i]?'行情获取失败，请用信e投核对后重试。':'正在读取指数…')+'</p></section>'
+ const state=statusOf(q,now,failed[i]),ok=['尾盘','盘中'].includes(state),pct=change(q.p,q.prev),a=anchor[i],list=queues[i][1]
+ const line=ok?('距日高 '+change(q.p,q.hi)+'　较开盘 '+change(q.p,q.open)):'暂停盘中对照'
+ let tail=state==='尾盘'&&a?.date===q.date?'<p>较 '+a.time.slice(0,5)+' 首次尾盘记录 '+change(q.p,a.p)+'</p>':''
+ const range=q.hi===q.lo?50:(q.p-q.lo)/(q.hi-q.lo)*100
+ const holdings=list.map(r=>'<div class="entry"><small>'+r.d+' · 待接 '+qty(r.left)+' 份</small><br>'+(r.x?(ok?'较卖出点位 '+change(q.p,r.x)+' · ':'')+'原点位 '+qty(r.x)+'<br><small>回落 3% 对照 '+money(.97*r.x)+' 点</small>':'缺少卖出日指数点位')+'</div>').join('')
+ return '<section>'+title+'<div class="row price"><strong>'+money(q.p)+'</strong><b class="'+(q.p===q.prev?'':q.p>q.prev?'red':'green')+'">'+pct+'</b></div><small>'+state+' · '+q.date+' '+q.time+'</small><div class="track"><i style="left:'+range+'%"></i></div><div class="row"><small>低 '+money(q.lo)+'</small><small>高 '+money(q.hi)+'</small></div><div class="row"><small>昨收 '+money(q.prev)+'</small><small>开盘 '+money(q.open)+'</small></div><div class="context">'+line+tail+'</div>'+holdings+'<button onclick="edit('+i+','+(list.length?3:2)+')">'+(list.length?'记接回':'记倒T卖出')+'</button></section>'
+ }).join('')
+}
+async function refreshTape(){
+ if(busy||tab||document.hidden)return
+ busy=true;drawTape()
+ try{await Promise.all(ticks.map(async(_,i)=>{
+ const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),9000)
+ try{
+ const res=await fetch('https://web.ifzq.gtimg.cn/appstock/app/minute/query?code=cs'+F[i][3],{signal:ctl.signal,cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'})
+ if(!res.ok)throw Error()
+ const q=parseQuote(await res.json(),i)
+ if(ticks[i]&&ticks[i].stamp>q.stamp)throw Error()
+ ticks[i]=q;failed[i]=false
+ if(statusOf(q,Date.now(),false)==='尾盘'&&anchor[i]?.date!==q.date){
+ anchor[i]=q
+ try{
+ const key='tbook-tail-'+q.date+'-'+F[i][3],a=JSON.parse(sessionStorage.getItem(key))
+ if(a&&Number.isFinite(a.p)&&a.p>0&&a.date===q.date&&/^14:[345]\d:[0-5]\d$/.test(a.time)&&typeof a.time==='string'&&a.time<=q.time)anchor[i]=a
+ else sessionStorage.setItem(key,JSON.stringify({p:q.p,date:q.date,time:q.time}))
+ }catch{}
+ }
+ }catch{failed[i]=true}finally{clearTimeout(timer)}
+ drawTape()
+ }))}finally{busy=false;drawTape()}
+}
+function mountTape(){
+ const holder=document.createElement('div')
+ holder.innerHTML='<div class="row"><h2>指数看盘</h2><button id="fetchbtn" onclick="refreshTape()">刷新行情</button></div><small id="tclock"></small><div id="tape"></div><details><summary>14:30 后怎么看 · 腾讯行情，可能延迟</summary><small>页面打开时记录 14:30 后首次有效报价，关闭标签页后可能重置。结合日高回落和尾盘变化观察反弹是否持续。已有倒T时，按每笔卖出日点位比较。3% 仅是对照值，指数跌幅不等于基金净值跌幅。实际接回份额取决于确认净值及可用赎回款。<br>时间为数据源时间，休市也可能更新。下单前请在信e投核对点位和销售平台截止时间。仅请求两个指数代码，不发送账本。</small></details>'
+ $('view').prepend(holder);drawTape();refreshTape()
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!tab){drawTape();refreshTape()}})
+let lastPhase=''
+setInterval(()=>{if(tab||document.hidden)return
+ const phase=period(bj())
+ drawTape()
+ if(phase!==lastPhase||trading(bj()))refreshTape()
+ lastPhase=phase
+},30000)
+
 function render(){
 let {queues,pairs,total}=calculate(data),sorted=[...data].sort((a,b)=>b.d.localeCompare(a.d)||b.id-a.id),pending=sorted.filter(r=>!r.n),sum=(q,i)=>qty(q[i].reduce((v,r)=>v+r.left,0))
 $('hero').innerHTML='<article><svg viewBox="0 0 180 90" preserveAspectRatio="none">'+Array.from({length:14},(_,i)=>'<path fill="none" stroke="#65e0c3" d="M0 '+(80+i*2)+' Q60 '+(0+i*4)+' 105 '+(42+i*3)+' T200 '+(-10+i*4)+'"/>').join('')+'</svg><small>已配对净收益（元）</small><strong>'+money(total)+'</strong><div class="row">'+['配对明细','未结批次','待确认'].map((v,i)=>'<div><small>'+v+'</small><br><b>'+[pairs.length,queues.flat(2).length,pending.length][i]+'</b> 笔</div>').join('')+'</div></article>'
 $('tabs').innerHTML=['看盘','未完成','流水','配对收益'].map((v,i)=>'<button class="'+(tab===i?'active':'')+'" onclick="tab='+i+';render()">'+v+'</button>').join('')
 let html='',point=r=>r.x?qty(r.x)+' 点':'未记点位',line=r=>'<div class="entry"><div class="row"><b>'+F[r.f][0]+' · '+(K[r.k]||'收盘对照')+'</b><button onclick="edit('+r.f+','+r.k+','+r.id+')">修改</button></div><small>'+r.d+'　'+point(r)+'<br>'+(r.n?'净值 '+r.n.toFixed(4):'待确认')+(r.k===4?'':'　'+(r.s?qty(r.s)+' 份':money(r.a)+' 元')+'　费用 '+money(r.fee)+' 元')+'</small></div>'
 if(!tab){
-html='<h2>净值与指数</h2><small>手动记录同一交易日的单位净值和收盘点位。</small><div id="cards">'+F.map(([name,c,title,index],i)=>{
+html='<h2>收盘记录</h2><small>手动记录同一交易日的单位净值和收盘点位。</small><div id="cards">'+F.map(([name,c,title,index],i)=>{
 let list=sorted.filter(r=>r.f===i&&r.n&&r.x),r=list[0]
 return '<section><div class="row"><b>'+name+'</b><a target="_blank" rel="noopener" href="https://fund.eastmoney.com/'+c+'.html">'+c+' 查净值</a></div><small>'+title+'</small><hr><small>'+(i===2?'自选参考 · PCB 994416':'中证'+name+'主题 · '+index)+'</small><div class="grid"><div><small>单位净值</small><br><b>'+(r?r.n.toFixed(4):'—')+'</b></div><div><small>指数点位</small><br><b>'+(r?qty(r.x):'—')+'</b></div></div><small>'+(r?r.d:'暂无同日记录')+'</small><hr><div class="row"><span>待卖 '+sum(queues[i],0)+' 份</span><span>待接 '+sum(queues[i],1)+' 份</span></div><br><div class="row"><button onclick="edit('+i+',4)">记点位</button><button onclick="edit('+i+')">记交易</button></div><details><summary>历史对照 · '+list.length+' 笔</summary>'+list.map(line).join('')+'</details></section>'
 }).join('')+'</div><small>021528 是主动混合基金，PCB 仅作看盘参考。点位不用于计算收益。</small>'
@@ -39,6 +126,7 @@ if(tab===1)html=pending.map(line).join('')+queues.map((qs,i)=>qs.map((q,j)=>q.ma
 if(tab===2&&data.length)html='<section>'+sorted.map(line).join('')+'</section>'
 if(tab===3)html='<section>按基金和正倒T分别配对，同日按录入顺序，先开先结。费用按份额分摊。<br><small>只统计已配对差价，不含底仓、未结浮盈亏、分红和踏空影响。</small></section>'+pairs.reverse().map(({o,r,s,p})=>'<section><div class="row"><b>'+F[r.f][0]+' · '+(r.k===1?'正T':'倒T')+'</b><b class="'+(p>=0?'red':'green')+'">'+money(p)+' 元</b></div>'+qty(s)+' 份<br><small>'+[o,r].map(t=>t.d+'　'+K[t.k].split(' ')[2]+' '+t.n.toFixed(4)+'　'+point(t)).join('<br>')+'</small></section>').join('')
 $('view').innerHTML=html||'<section>'+(tab===1?'暂无待确认或未结交易':'还没有记录，点击「记一笔」开始。')+'</section>'
+if(tab===0)mountTape()
 }
 function edit(f=focusFund,k=0,id=0){
 let r=data.find(t=>t.id===id)||{},mark=k===4,field=(label,key,v,req=false)=>'<label>'+label+'<input id="'+key+'" type="number" inputmode="decimal" min="0" step="any" value="'+(v||'')+'" '+(req?'required':'')+'></label>'
