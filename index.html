@@ -1,0 +1,62 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>点位簿 · 基金做T</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:900px;padding:20px 16px 80px;background:#f3f6f8;color:#142e3c;font:16px/1.55 system-ui;font-variant-numeric:tabular-nums}
+header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:8px}h1,h2,p{margin:0}h1{font-size:22px}h2{font-size:18px;margin:20px 0 10px}small,summary,footer{font-size:14px;color:#536978}button,a{color:#086e67;cursor:pointer;font:inherit;font-weight:600}button{padding:10px 13px;border:0;border-radius:12px;background:#e2f3ef}button.main{background:#086960;color:white}section,dialog{background:white;padding:18px;border-radius:19px;border:1px solid #dee8ec;margin:12px 0}article{background:linear-gradient(120deg,#103047,#095657);border-radius:22px;color:white;padding:22px;margin:18px 0;position:relative;overflow:hidden}article small{color:#c7e7e9}article strong{display:block;font-size:34px;letter-spacing:-1px;margin:4px 0 18px;position:relative}svg{position:absolute;right:0;top:0;width:42%;height:105px;opacity:.42}nav{background:#e2e9ed;padding:4px;border-radius:15px;gap:0}nav button{background:none;flex:1;font-size:15px;padding:10px 0;color:#536978}nav .active{background:white;color:#075e57;box-shadow:0 2px 4px #1231}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}.grid>*{min-width:0}input,select{display:block;border:1px solid #cedce1;background:#f9fbfc;border-radius:10px;padding:10px;width:100%;font:inherit;color:inherit;min-width:0;margin:5px 0}label{display:block;margin:8px 0;font-size:14px}input,select{font-size:16px}dialog{margin:auto;width:min(94%,470px);color:inherit}dialog::backdrop{background:#08203388}hr{border:none;border-top:1px solid #e4ebef;margin:15px 0}footer{margin-top:28px;text-align:center}b{font-size:18px}.red{color:#b63539}.green{color:#087369}summary{cursor:pointer;padding:8px 0}.entry{padding:12px 0;border-bottom:1px solid #edf1f3}a{font-size:14px}#hint{background:#eff8f5;padding:10px;border-radius:10px}button:active{transform:scale(.97)}@media(min-width:710px){#cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}#cards section{padding:15px}}@media(max-width:390px){section{padding:13px}nav button{font-size:14px}button{padding:10px}}
+</style>
+<header><h1>◩　点位簿</h1><button class="main" onclick="edit()">＋ 记一笔</button></header>
+<div id="hero"></div><nav id="tabs"></nav><main id="view"></main>
+<footer>仅保存在此浏览器 · 请定期备份<br><br><button onclick="backup()">导出备份</button> <button onclick="$('file').click()">恢复备份</button><input id="file" type="file" hidden style="display:none" accept=".json"></footer>
+<dialog id="box"><form id="form"></form></dialog>
+<script>
+const $=id=>document.getElementById(id),F=[['人工智能','008586','华夏人工智能ETF联接C','930713'],['通信设备','021934','富国中证通信设备主题ETF发起式联接C','931271'],['PCB','021528','财通成长优选混合C','994416']],K=['正T · 买入','正T · 卖出','倒T · 卖出','倒T · 接回'],key='tbook1',money=n=>n.toFixed(2),qty=n=>+n.toFixed(6),today=()=>new Date(Date.now()+28800000).toISOString().slice(0,10)
+let data=JSON.parse(localStorage.getItem(key)||'[]'),tab=0,focusFund=0
+function calculate(rows){
+let queues=F.map(()=>[[],[]]),pairs=[],total=0
+for(let r of [...rows].sort((a,b)=>a.d.localeCompare(b.d)||a.id-b.id)){
+if(r.k===4||!r.n)continue
+let q=queues[r.f][r.k>>1],left=r.s
+if(!(r.k%2)){q.push({...r,left});continue}
+while(left>1e-8){
+let o=q[0];if(!o)throw Error(F[r.f][0]+' '+r.d+' '+K[r.k]+' 超出可配对份额 '+qty(left)+' 份。请检查日期、待确认记录及操作类型。')
+let s=Math.min(left,o.left),p=s*((r.k===1?1:-1)*(r.n-o.n)-r.fee/r.s-o.fee/o.s)
+total+=p;pairs.push({o,r,s,p});left-=s;o.left-=s;if(o.left<1e-8)q.shift()
+}}
+return {queues,pairs,total}}
+function save(rows){try{calculate(rows);localStorage.setItem(key,JSON.stringify(rows));data=rows;$('box').close();render()}catch(e){alert(e.message)}}
+function render(){
+let {queues,pairs,total}=calculate(data),sorted=[...data].sort((a,b)=>b.d.localeCompare(a.d)||b.id-a.id),pending=sorted.filter(r=>!r.n),sum=(q,i)=>qty(q[i].reduce((v,r)=>v+r.left,0))
+$('hero').innerHTML='<article><svg viewBox="0 0 180 90" preserveAspectRatio="none">'+Array.from({length:14},(_,i)=>'<path fill="none" stroke="#65e0c3" d="M0 '+(80+i*2)+' Q60 '+(0+i*4)+' 105 '+(42+i*3)+' T200 '+(-10+i*4)+'"/>').join('')+'</svg><small>已配对净收益（元）</small><strong>'+money(total)+'</strong><div class="row">'+['配对明细','未结批次','待确认'].map((v,i)=>'<div><small>'+v+'</small><br><b>'+[pairs.length,queues.flat(2).length,pending.length][i]+'</b> 笔</div>').join('')+'</div></article>'
+$('tabs').innerHTML=['看盘','未完成','流水','配对收益'].map((v,i)=>'<button class="'+(tab===i?'active':'')+'" onclick="tab='+i+';render()">'+v+'</button>').join('')
+let html='',point=r=>r.x?qty(r.x)+' 点':'未记点位',line=r=>'<div class="entry"><div class="row"><b>'+F[r.f][0]+' · '+(K[r.k]||'收盘对照')+'</b><button onclick="edit('+r.f+','+r.k+','+r.id+')">修改</button></div><small>'+r.d+'　'+point(r)+'<br>'+(r.n?'净值 '+r.n.toFixed(4):'待确认')+(r.k===4?'':'　'+(r.s?qty(r.s)+' 份':money(r.a)+' 元')+'　费用 '+money(r.fee)+' 元')+'</small></div>'
+if(!tab){
+html='<h2>净值与指数</h2><small>手动记录同一交易日的单位净值和收盘点位。</small><div id="cards">'+F.map(([name,c,title,index],i)=>{
+let list=sorted.filter(r=>r.f===i&&r.n&&r.x),r=list[0]
+return '<section><div class="row"><b>'+name+'</b><a target="_blank" rel="noopener" href="https://fund.eastmoney.com/'+c+'.html">'+c+' 查净值</a></div><small>'+title+'</small><hr><small>'+(i===2?'自选参考 · PCB 994416':'中证'+name+'主题 · '+index)+'</small><div class="grid"><div><small>单位净值</small><br><b>'+(r?r.n.toFixed(4):'—')+'</b></div><div><small>指数点位</small><br><b>'+(r?qty(r.x):'—')+'</b></div></div><small>'+(r?r.d:'暂无同日记录')+'</small><hr><div class="row"><span>待卖 '+sum(queues[i],0)+' 份</span><span>待接 '+sum(queues[i],1)+' 份</span></div><br><div class="row"><button onclick="edit('+i+',4)">记点位</button><button onclick="edit('+i+')">记交易</button></div><details><summary>历史对照 · '+list.length+' 笔</summary>'+list.map(line).join('')+'</details></section>'
+}).join('')+'</div><small>021528 是主动混合基金，PCB 仅作看盘参考。点位不用于计算收益。</small>'
+}
+if(tab===1)html=pending.map(line).join('')+queues.map((qs,i)=>qs.map((q,j)=>q.map(r=>'<section><div class="row"><b>'+F[i][0]+' · '+(j?'待接回':'待卖出')+'</b><button onclick="edit('+i+','+(2*j+1)+')">'+(j?'接回':'卖出')+'</button></div>'+qty(r.left)+' 份　净值 '+r.n.toFixed(4)+'<br><small>'+r.d+'　'+point(r)+'</small></section>').join('')).join('')).join('')
+if(tab===2&&data.length)html='<section>'+sorted.map(line).join('')+'</section>'
+if(tab===3)html='<section>按基金和正倒T分别配对，同日按录入顺序，先开先结。费用按份额分摊。<br><small>只统计已配对差价，不含底仓、未结浮盈亏、分红和踏空影响。</small></section>'+pairs.reverse().map(({o,r,s,p})=>'<section><div class="row"><b>'+F[r.f][0]+' · '+(r.k===1?'正T':'倒T')+'</b><b class="'+(p>=0?'red':'green')+'">'+money(p)+' 元</b></div>'+qty(s)+' 份<br><small>'+[o,r].map(t=>t.d+'　'+K[t.k].split(' ')[2]+' '+t.n.toFixed(4)+'　'+point(t)).join('<br>')+'</small></section>').join('')
+$('view').innerHTML=html||'<section>'+(tab===1?'暂无待确认或未结交易':'还没有记录，点击「记一笔」开始。')+'</section>'
+}
+function edit(f=focusFund,k=0,id=0){
+let r=data.find(t=>t.id===id)||{},mark=k===4,field=(label,key,v,req=false)=>'<label>'+label+'<input id="'+key+'" type="number" inputmode="decimal" min="0" step="any" value="'+(v||'')+'" '+(req?'required':'')+'></label>'
+$('form').innerHTML='<div class="row"><b>'+(mark?'收盘对照':'交易记录')+'</b><button type="button" onclick="$(\'box\').close()">关闭</button></div><select id="fund">'+F.map(([name,c],i)=>'<option '+(i===f?'selected':'')+'>'+name+' · '+c+'</option>').join('')+'</select>'+(mark?'':'<select id="kind">'+K.map((v,i)=>'<option '+(i===k?'selected':'')+'>'+v+'</option>').join('')+'</select>')+'<label>净值所属交易日<input type="date" id="date" required value="'+(r.d||today())+'"></label><div class="grid">'+field('单位净值','nav',r.n,mark)+field('指数收盘点位','idx',r.x,mark)+'</div>'+(mark?'':'<small>净值留空可先存为待确认。金额与份额任选一项，优先使用确认份额。</small><div class="grid">'+field('确认份额','shares',r.s)+field('交易金额（元）','amt',r.s?'':r.a)+'</div>'+field('本笔费用（元）','fee',r.fee)+'<p id="hint"></p><small>买入填含费支出，卖出填扣费后到账。推算份额可能有尾差，请按回单修正。超出未结份额的部分请另记一笔。</small>')+'<hr><div class="row">'+(id?'<button type="button" class="red" id="del">删除</button>':'')+'<button class="main" style="flex:1">保存记录</button></div>'
+if(id)$('del').onclick=()=>{if(confirm('删除这条记录并重新配对？'))save(data.filter(t=>t.id!==id))}
+function read(){
+let n=+$('nav').value,k=mark?4:$('kind').selectedIndex,a=mark?0:+$('amt').value,fee=mark?0:+$('fee').value,s=mark?0:+$('shares').value,buy=k===0||k===3
+if(!s&&n&&a)s=+((a+(buy?-fee:fee))/n).toFixed(2)
+if(!mark)$('hint').textContent=n&&s>0?qty(s)+' 份 · '+(buy?'支出 ':'到账 ')+money(n*s+(buy?fee:-fee))+' 元':(buy?'买入金额含申购费':'卖出金额已扣赎回费')
+return {id:id||Date.now(),d:$('date').value,f:$('fund').selectedIndex,k,n,x:+$('idx').value,s,a:s?0:a,fee}}
+$('form').oninput=read;read()
+$('form').onsubmit=e=>{e.preventDefault();let t=read()
+if(mark?!(t.n&&t.x):!(t.s>0||(!t.n&&t.a>0)))return alert('请检查净值、点位或交易数量')
+focusFund=t.f;save([...data.filter(v=>v.id!==id),t])}
+$('box').showModal()}
+function backup(){let a=document.createElement('a');a.download='点位簿-'+today()+'.json';a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
+$('file').onchange=async e=>{try{let rows=JSON.parse(await e.target.files[0].text())
+if(!Array.isArray(rows)||!rows.every(r=>Number.isSafeInteger(r.id)&&typeof r.d==='string'&&/^\d{4}-\d\d-\d\d$/.test(r.d)&&[0,1,2].includes(r.f)&&[0,1,2,3,4].includes(r.k)&&[r.a,r.n,r.s,r.x,r.fee].every(v=>Number.isFinite(v)&&v>=0)&&(r.k===4?r.n&&r.x:r.s||(!r.n&&r.a))))throw Error()
+if(confirm('用备份中的 '+rows.length+' 条记录覆盖当前账本？'))save(rows)}catch{alert('请使用点位簿导出的 JSON 备份')}e.target.value=''}
+render()
+</script></html>
